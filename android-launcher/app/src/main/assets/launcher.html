@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=1280, user-scalable=no">
 <title>Mi TV</title>
 <style>
   :root{--bg:#262b38;--acc:#e5484d;--txt:#e9ecf1;--mut:#9aa3b2;--soft:#c3c9d4}
@@ -44,6 +44,18 @@
     font-size:16px;font-weight:500;display:flex;align-items:center;gap:10px}
   .inp.f{border-color:#fff;background:#fff;color:#1f2430;transform:scale(1.06)}
   .inp.f svg{stroke:#1f2430}
+  .pill{height:44px;padding:0 18px;border-radius:22px;border:1px solid #454d60;background:#1f2430;font-size:16px;font-weight:600;display:flex;align-items:center;gap:8px}
+  .pill.f{border-color:#fff;background:#fff;color:#1f2430;transform:scale(1.08)}
+  .pill.f svg{stroke:#1f2430}
+  #all{position:absolute;inset:0;background:#1d2230f5;padding:40px 48px;display:none;flex-direction:column;gap:20px}
+  #all.on{display:flex}
+  #all h2{margin:0;font-size:30px}
+  #grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:18px;overflow:hidden;align-content:start;flex:1;padding:8px}
+  .ga{height:112px;border-radius:12px;border:1px solid #ffffff14;background:#2c3242;overflow:hidden;position:relative;padding:0}
+  .ga img{width:100%;height:100%;object-fit:cover;display:block}
+  .ga.ic img{width:56px;height:56px;margin:14px auto 0}
+  .ga span{position:absolute;left:0;right:0;bottom:8px;font-size:14px;font-weight:600;text-align:center}
+  .ga.f{border:3px solid #fff;transform:scale(1.08);box-shadow:0 10px 28px #000a;z-index:2}
 </style>
 </head>
 <body>
@@ -51,6 +63,7 @@
   <div class="top">
     <div class="clock"><div class="time" id="time">--:--</div><div class="date" id="date"></div></div>
     <div class="tools" data-row="0">
+      <button class="pill" id="bAll"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e9ecf1" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Todas las apps</button>
       <button class="round" id="bSearch" aria-label="Buscar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e9ecf1" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/></svg></button>
       <button class="round" id="bSettings" aria-label="Ajustes"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e9ecf1" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button>
     </div>
@@ -81,20 +94,24 @@
   </div>
 </div>
 
+<div id="all"><h2>Todas las apps</h2><div id="grid"></div></div>
+</div>
 <script>
-const A = window.Android || { isInstalled: () => true, launch: p => console.log("launch", p),
+const A = window.Android || { listApps: () => "[]", isInstalled: () => true, launch: p => console.log("launch", p),
   hdmi: n => console.log("hdmi", n), liveTv: () => console.log("tv"), settings(){}, search(){} };
 const $ = s => document.querySelector(s);
 
 /* ---------- Escala: diseño 1280×720 que llena cualquier pantalla ---------- */
 function fit(){
-  const k = Math.min(innerWidth / 1280, innerHeight / 720);
+  const W = document.documentElement.clientWidth || innerWidth, H = document.documentElement.clientHeight || innerHeight;
+  const k = Math.min(W / 1280, H / 720);
   const st = $("#stage");
   st.style.transform = `scale(${k})`;
-  st.style.left = (innerWidth - 1280 * k) / 2 + "px";
-  st.style.top = (innerHeight - 720 * k) / 2 + "px";
+  st.style.left = Math.max(0, (W - 1280 * k) / 2) + "px";
+  st.style.top = Math.max(0, (H - 720 * k) / 2) + "px";
 }
-addEventListener("resize", fit); fit();
+addEventListener("resize", fit); addEventListener("load", fit); fit();
+setTimeout(fit, 300); setTimeout(fit, 1500);
 
 /* ---------- Reloj ---------- */
 const DIAS = ["Domingo","Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"];
@@ -178,15 +195,55 @@ ib[0].onclick = () => A.hdmi(1); ib[1].onclick = () => A.hdmi(2); ib[2].onclick 
 $("#bSearch").onclick = () => A.search();
 $("#bSettings").onclick = () => A.settings();
 
+/* ---------- Todas las apps ---------- */
+const COLS = 6;
+let gi = 0, allOpen = false;
+function openAll(){
+  let list = [];
+  try { list = JSON.parse(A.listApps()); } catch {}
+  $("#grid").innerHTML = list.map(a => `<button class="ga${a.banner ? "" : " ic"}" data-pkg="${a.pkg}">
+    ${a.img ? `<img src="${a.img}" alt="">` : ""}${a.banner ? "" : `<span>${a.name.replace(/[<>&]/g, "")}</span>`}</button>`).join("");
+  $("#grid").querySelectorAll(".ga").forEach(b => b.onclick = () => { closeAll(); A.launch(b.dataset.pkg); });
+  allOpen = true; gi = 0; $("#all").classList.add("on"); paintAll();
+}
+function closeAll(){ allOpen = false; $("#all").classList.remove("on"); paint(); }
+function paintAll(){
+  const g = [...$("#grid").querySelectorAll(".ga")];
+  g.forEach((b, i) => b.classList.toggle("f", i === gi));
+  const b = g[gi]; if (!b) return;
+  b.focus({ preventScroll: true });
+  // desplazar la grilla para que el elegido quede a la vista
+  const row = Math.floor(gi / COLS), top = row * (112 + 18);
+  const grid = $("#grid"), h = grid.clientHeight;
+  if (top < grid.scrollTop) grid.scrollTop = top;
+  else if (top + 130 > grid.scrollTop + h) grid.scrollTop = top + 130 - h;
+}
+$("#bAll").onclick = openAll;
+
 /* ---------- Navegación con el control remoto ---------- */
 const rows = () => [0, 1, 2].map(r => [...document.querySelector(`[data-row="${r}"]`).querySelectorAll("button")]);
 let pos = { r: 1, c: 0 };
 function paint(){
-  document.querySelectorAll("button.f").forEach(b => b.classList.remove("f"));
+  document.querySelectorAll("#stage > :not(#all) button.f").forEach(b => b.classList.remove("f"));
   const b = rows()[pos.r][pos.c];
   if (b) { b.classList.add("f"); b.focus({ preventScroll: true }); }
 }
 addEventListener("keydown", e => {
+  if (allOpen) {
+    const n = $("#grid").querySelectorAll(".ga").length;
+    let ok = true;
+    switch (e.key) {
+      case "ArrowLeft":  gi = Math.max(0, gi - 1); break;
+      case "ArrowRight": gi = Math.min(n - 1, gi + 1); break;
+      case "ArrowUp":    if (gi >= COLS) gi -= COLS; break;
+      case "ArrowDown":  gi = Math.min(n - 1, gi + COLS); break;
+      case "Enter": case " ": $("#grid").querySelectorAll(".ga")[gi]?.click(); break;
+      case "Escape": case "Backspace": closeAll(); break;
+      default: ok = false;
+    }
+    if (ok) { e.preventDefault(); if (allOpen) paintAll(); }
+    return;
+  }
   const R = rows(), row = R[pos.r];
   let handled = true;
   switch (e.key) {
@@ -199,8 +256,11 @@ addEventListener("keydown", e => {
   }
   if (handled) { e.preventDefault(); paint(); }
 }, true);
-window.onTvResume = () => { tick(); drawApps(); paint(); };
-window.onTvBack = () => { pos = { r: 1, c: 0 }; paint(); };
+window.onTvResume = () => { tick(); drawApps(); if (allOpen) paintAll(); else paint(); };
+window.onTvBack = home => {
+  if (allOpen) { closeAll(); if (!home) return; }
+  pos = { r: 1, c: 0 }; paint();
+};
 paint();
 </script>
 </body>

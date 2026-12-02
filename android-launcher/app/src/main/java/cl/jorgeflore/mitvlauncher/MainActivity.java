@@ -4,7 +4,12 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
+import android.util.Base64;
 import android.media.tv.TvContract;
 import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
@@ -18,9 +23,15 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Mi TV: pantalla de inicio propia. La interfaz es launcher.html (assets) y
@@ -47,6 +58,11 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(true);
         s.setMediaPlaybackRequiresUserGesture(false);
+        // La página mide 1280 px de ancho y el TV la ajusta a su pantalla
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setTextZoom(100);
+        web.setInitialScale(0);
 
         web.setWebViewClient(new WebViewClient());
         web.addJavascriptInterface(new Bridge(), "Android");
@@ -65,6 +81,39 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return false;
             }
+        }
+
+        /** Todas las apps instaladas que se pueden abrir: [{name, pkg, img}] en JSON. */
+        @JavascriptInterface
+        public String listApps() {
+            PackageManager pm = getPackageManager();
+            Map<String, ResolveInfo> found = new LinkedHashMap<>();
+            for (String cat : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
+                Intent q = new Intent(Intent.ACTION_MAIN).addCategory(cat);
+                for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+                    String pkg = ri.activityInfo.packageName;
+                    if (!pkg.equals(getPackageName()) && !found.containsKey(pkg)) found.put(pkg, ri);
+                }
+            }
+            List<JSONObject> list = new ArrayList<>();
+            for (ResolveInfo ri : found.values()) {
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("name", ri.loadLabel(pm).toString());
+                    o.put("pkg", ri.activityInfo.packageName);
+                    Drawable d = ri.activityInfo.loadBanner(pm);
+                    boolean banner = d != null;
+                    if (d == null) d = ri.activityInfo.applicationInfo.loadBanner(pm);
+                    if (d != null) banner = true;
+                    else d = ri.loadIcon(pm);
+                    o.put("banner", banner);
+                    o.put("img", toDataUrl(d, banner ? 320 : 128, banner ? 180 : 128));
+                    list.add(o);
+                } catch (Exception ignored) {
+                }
+            }
+            Collections.sort(list, (a, b) -> a.optString("name").compareToIgnoreCase(b.optString("name")));
+            return new JSONArray(list).toString();
         }
 
         @JavascriptInterface
@@ -94,6 +143,16 @@ public class MainActivity extends Activity {
                     safeStart(new Intent(Intent.ACTION_ASSIST));
             });
         }
+    }
+
+    private static String toDataUrl(Drawable d, int w, int h) {
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        d.setBounds(0, 0, w, h);
+        d.draw(c);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+        return "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
     }
 
     private void openApp(String pkg) {
@@ -164,7 +223,14 @@ public class MainActivity extends Activity {
         web.onPause();
     }
 
-    /** En la pantalla de inicio, "Atrás" no hace nada. */
+    /** Apretar Home estando ya en el inicio: cierra "Todas las apps" y vuelve arriba. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        web.evaluateJavascript("window.onTvBack && onTvBack(true)", null);
+    }
+
+    /** En la pantalla de inicio, "Atrás" solo cierra "Todas las apps". */
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
