@@ -27,6 +27,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -137,6 +139,31 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** Fecha de modificación del fondo propio (0 si no hay). */
+        @JavascriptInterface
+        public long wallpaperStamp() {
+            File f = wallpaperFile();
+            return f == null ? 0 : f.lastModified();
+        }
+
+        /** Fondo propio como data URL, o "" si no hay. Se carga con:
+         *  adb push fondo.jpg /sdcard/Android/data/cl.jorgeflore.mitvlauncher/files/fondo.jpg */
+        @JavascriptInterface
+        public String wallpaper() {
+            File f = wallpaperFile();
+            if (f == null) return "";
+            try (FileInputStream in = new FileInputStream(f)) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                String type = f.getName().endsWith(".png") ? "image/png" : "image/jpeg";
+                return "data:" + type + ";base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
         @JavascriptInterface
         public void launch(final String pkg) {
             runOnUiThread(() -> openApp(pkg));
@@ -164,6 +191,16 @@ public class MainActivity extends Activity {
                     safeStart(new Intent(Intent.ACTION_ASSIST));
             });
         }
+    }
+
+    private File wallpaperFile() {
+        File dir = getExternalFilesDir(null);
+        if (dir == null) return null;
+        for (String name : new String[]{"fondo.jpg", "fondo.jpeg", "fondo.png"}) {
+            File f = new File(dir, name);
+            if (f.isFile() && f.length() > 0) return f;
+        }
+        return null;
     }
 
     private static String toDataUrl(Drawable d, int w, int h) {

@@ -178,6 +178,21 @@ async function weather(){
 }
 weather(); setInterval(weather, 30 * 60 * 1000);
 
+/* ---------- Fondo propio (opcional) ---------- */
+let wpStamp = -1;
+function wallpaper(){
+  try {
+    const st = A.wallpaperStamp ? A.wallpaperStamp() : 0;
+    if (st === wpStamp) return;
+    wpStamp = st;
+    const url = st ? A.wallpaper() : "";
+    $("#stage").style.background = url
+      ? `linear-gradient(180deg, rgba(8,36,62,.62) 0%, rgba(8,36,62,.30) 45%, rgba(8,36,62,.70) 100%), url(${url}) center/cover no-repeat`
+      : "";
+  } catch {}
+}
+wallpaper();
+
 /* ---------- Apps ---------- */
 const APPS = [
   ["Mi Cine",     "cl.jorgeflore.micinetv",             "#e5484d"],
@@ -273,7 +288,7 @@ addEventListener("keydown", e => {
   }
   if (handled) { e.preventDefault(); paint(); }
 }, true);
-window.onTvResume = () => { tick(); for (const k in IMG) if (!IMG[k]) delete IMG[k]; drawApps(); if (allOpen) paintAll(); else paint(); };
+window.onTvResume = () => { tick(); wallpaper(); for (const k in IMG) if (!IMG[k]) delete IMG[k]; drawApps(); if (allOpen) paintAll(); else paint(); };
 window.onTvBack = home => {
   if (allOpen) { closeAll(); if (!home) return; }
   pos = { r: 1, c: 0 }; paint();
