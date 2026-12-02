@@ -1,0 +1,57 @@
+name: Compilar app Mi Cine TV
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android-tv/**"
+      - ".github/workflows/build-tv-app.yml"
+  workflow_dispatch: {}   # permite compilarla a mano desde la pestaña Actions
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-tv
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Clave de firma (opcional)
+        env:
+          KS: ${{ secrets.TV_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then echo "$KS" | base64 -d > app/micine-tv.keystore; echo "Usando firma fija"; else echo "Sin TV_KEYSTORE_B64: firma de prueba"; fi
+
+      - name: Compilar APK
+        env:
+          TV_KEYSTORE_PASS: ${{ secrets.TV_KEYSTORE_PASS }}
+        run: gradle --no-daemon assembleRelease
+
+      - name: Renombrar
+        run: cp app/build/outputs/apk/release/app-release.apk ../MiCine-TV.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MiCine-TV
+          path: MiCine-TV.apk
+
+      - name: Publicar en Releases (enlace fijo)
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view tv >/dev/null 2>&1 || gh release create tv --title "Mi Cine TV" --notes "App para Android TV. Descarga MiCine-TV.apk e instálala con: adb install -r MiCine-TV.apk"
+          gh release upload tv MiCine-TV.apk --clobber
