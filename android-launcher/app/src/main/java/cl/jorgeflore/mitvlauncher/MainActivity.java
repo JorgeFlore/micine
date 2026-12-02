@@ -116,6 +116,27 @@ public class MainActivity extends Activity {
             return new JSONArray(list).toString();
         }
 
+        /** Banner (o ícono) de una app: {"img": dataUrl, "banner": bool}, o "" si no está. */
+        @JavascriptInterface
+        public String appImage(String pkg) {
+            PackageManager pm = getPackageManager();
+            try {
+                Drawable d = pm.getApplicationBanner(pkg);
+                if (d == null) {
+                    Intent li = pm.getLeanbackLaunchIntentForPackage(pkg);
+                    if (li != null) d = pm.getActivityBanner(li);
+                }
+                boolean banner = d != null;
+                if (d == null) d = pm.getApplicationIcon(pkg);
+                JSONObject o = new JSONObject();
+                o.put("banner", banner);
+                o.put("img", toDataUrl(d, banner ? 320 : 128, banner ? 180 : 128));
+                return o.toString();
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
         @JavascriptInterface
         public void launch(final String pkg) {
             runOnUiThread(() -> openApp(pkg));
