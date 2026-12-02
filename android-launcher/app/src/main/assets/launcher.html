@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi TV</title>
+<style>
+  :root{--bg:#262b38;--acc:#e5484d;--txt:#e9ecf1;--mut:#9aa3b2;--soft:#c3c9d4}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;cursor:none}
+  body{font-family:"Inter","Roboto",system-ui,sans-serif;color:var(--txt)}
+  #stage{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0;
+    padding:36px 48px;display:flex;flex-direction:column;gap:22px;
+    background:radial-gradient(120% 80% at 80% 0%,#3d4559 0%,#262b38 60%)}
+  button{font-family:inherit;color:inherit;cursor:none;outline:none;transition:transform .12s,box-shadow .12s,border-color .12s}
+  .top{display:flex;align-items:center;justify-content:space-between}
+  .clock{display:flex;align-items:baseline;gap:18px}
+  .time{font-size:44px;font-weight:700;letter-spacing:-1px}
+  .date{font-size:18px;color:var(--mut)}
+  .round{width:44px;height:44px;border-radius:22px;border:1px solid #454d60;background:#1f2430;display:flex;align-items:center;justify-content:center}
+  .round.f{border-color:#fff;transform:scale(1.15);box-shadow:0 0 0 3px var(--acc)}
+  .tools{display:flex;gap:16px}
+  .wx{height:220px;border-radius:18px;padding:30px 36px;border:1px solid #454d60;
+    background:linear-gradient(90deg,#262b38 0%,#262b38cc 45%,#262b3800 100%),#3a4152;
+    display:flex;align-items:center;justify-content:space-between}
+  .wx-main{display:flex;align-items:center;gap:28px}
+  .city{font-size:15px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--soft)}
+  .temp{font-size:96px;font-weight:700;line-height:1;letter-spacing:-3px}
+  .cond{font-size:22px;color:var(--soft)}
+  .extra{font-size:17px;color:var(--mut);margin-top:8px}
+  .days{display:flex;gap:12px}
+  .day{width:92px;padding:14px 0;border-radius:14px;background:#ffffff10;border:1px solid #ffffff14;
+    display:flex;flex-direction:column;align-items:center;gap:6px}
+  .day .n{font-size:15px;color:var(--soft)} .day .t{font-size:17px;font-weight:600} .day .l{font-size:14px;color:var(--mut)}
+  h3{margin:0;font-size:18px;font-weight:600}
+  .sec{display:flex;flex-direction:column;gap:12px}
+  .apps{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:14px}
+  .app{height:92px;border-radius:14px;border:1px solid #ffffff14;color:#fff;font-size:16px;font-weight:700;
+    display:flex;align-items:flex-end;padding:12px 14px;text-align:left}
+  .app.f{border:3px solid #fff;transform:scale(1.08);box-shadow:0 10px 28px #000a}
+  .app.off{opacity:.35}
+  .inputs{display:flex;gap:14px}
+  .inp{height:56px;padding:0 22px;border-radius:28px;border:1px solid #454d60;background:#1f2430;
+    font-size:16px;font-weight:500;display:flex;align-items:center;gap:10px}
+  .inp.f{border-color:#fff;background:#fff;color:#1f2430;transform:scale(1.06)}
+  .inp.f svg{stroke:#1f2430}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="top">
+    <div class="clock"><div class="time" id="time">--:--</div><div class="date" id="date"></div></div>
+    <div class="tools" data-row="0">
+      <button class="round" id="bSearch" aria-label="Buscar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e9ecf1" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/></svg></button>
+      <button class="round" id="bSettings" aria-label="Ajustes"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e9ecf1" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button>
+    </div>
+  </div>
+
+  <div class="wx">
+    <div class="wx-main">
+      <div id="wxIcon"></div>
+      <div>
+        <div class="city">Temuco</div>
+        <div style="display:flex;align-items:baseline;gap:16px">
+          <div class="temp" id="wxTemp">--°</div><div class="cond" id="wxCond">Cargando clima…</div>
+        </div>
+        <div class="extra" id="wxExtra"></div>
+      </div>
+    </div>
+    <div class="days" id="wxDays"></div>
+  </div>
+
+  <div class="sec">
+    <h3>Mis apps</h3>
+    <div class="apps" id="apps" data-row="1"></div>
+  </div>
+
+  <div class="sec">
+    <h3>Entradas</h3>
+    <div class="inputs" id="inputs" data-row="2"></div>
+  </div>
+</div>
+
+<script>
+const A = window.Android || { isInstalled: () => true, launch: p => console.log("launch", p),
+  hdmi: n => console.log("hdmi", n), liveTv: () => console.log("tv"), settings(){}, search(){} };
+const $ = s => document.querySelector(s);
+
+/* ---------- Escala: diseño 1280×720 que llena cualquier pantalla ---------- */
+function fit(){
+  const k = Math.min(innerWidth / 1280, innerHeight / 720);
+  const st = $("#stage");
+  st.style.transform = `scale(${k})`;
+  st.style.left = (innerWidth - 1280 * k) / 2 + "px";
+  st.style.top = (innerHeight - 720 * k) / 2 + "px";
+}
+addEventListener("resize", fit); fit();
+
+/* ---------- Reloj ---------- */
+const DIAS = ["Domingo","Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"];
+const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+function tick(){
+  const d = new Date();
+  $("#time").textContent = String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0");
+  $("#date").textContent = `${DIAS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]}`;
+}
+tick(); setInterval(tick, 5000);
+
+/* ---------- Clima de Temuco (Open-Meteo, gratis y sin clave) ---------- */
+const ICON = {
+  sun: '<circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v2.5M12 20v2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M1.5 12H4M20 12h2.5M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/>',
+  part: '<path d="M8 3v1.5M3.5 8H2M4.6 4.6l1 1M11.4 4.6l-1 1"/><circle cx="8" cy="8" r="3"/><path d="M9 20h9a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.6 1.3A2.9 2.9 0 0 0 9 20z"/>',
+  cloud: '<path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.3 3.3 0 0 0 7 18z"/>',
+  rain: '<path d="M7 15h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.3 3.3 0 0 0 7 15z"/><path d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/>',
+  snow: '<path d="M7 15h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.3 3.3 0 0 0 7 15z"/><path d="M8 19h.01M12 21h.01M16 19h.01"/>',
+  storm: '<path d="M7 15h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.3 3.3 0 0 0 7 15z"/><path d="M12 15l-2 4h4l-2 4"/>',
+  fog: '<path d="M4 10h16M3 14h18M5 18h14"/>'
+};
+const COLOR = { sun:"#f5b942", part:"#f5b942", cloud:"#c3c9d4", rain:"#7fb0f0", snow:"#e9ecf1", storm:"#f5b942", fog:"#c3c9d4" };
+function wmo(c){
+  if (c === 0) return ["sun","Despejado"];
+  if (c <= 2) return ["part", c === 1 ? "Mayormente despejado" : "Parcialmente nublado"];
+  if (c === 3) return ["cloud","Nublado"];
+  if (c <= 48) return ["fog","Neblina"];
+  if (c <= 57) return ["rain","Llovizna"];
+  if (c <= 67) return ["rain","Lluvia"];
+  if (c <= 77) return ["snow","Nieve"];
+  if (c <= 82) return ["rain","Chubascos"];
+  if (c <= 86) return ["snow","Chubascos de nieve"];
+  return ["storm","Tormenta"];
+}
+const svg = (k, size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${COLOR[k]}" stroke-width="${size > 60 ? 1.6 : 1.8}" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
+async function weather(){
+  try {
+    const url = "https://api.open-meteo.com/v1/forecast?latitude=-38.7397&longitude=-72.5984"
+      + "&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+      + "&timezone=America%2FSantiago&forecast_days=5";
+    const w = await (await fetch(url)).json();
+    const [k, txt] = wmo(w.current.weather_code);
+    $("#wxIcon").innerHTML = svg(k, 120);
+    $("#wxTemp").textContent = Math.round(w.current.temperature_2m) + "°";
+    $("#wxCond").textContent = txt;
+    const d = w.daily;
+    $("#wxExtra").textContent = `Máx ${Math.round(d.temperature_2m_max[0])}° · Mín ${Math.round(d.temperature_2m_min[0])}° · Lluvia ${d.precipitation_probability_max[0] ?? 0}%`;
+    $("#wxDays").innerHTML = d.time.slice(1, 5).map((t, i) => {
+      const day = new Date(t + "T12:00:00").getDay();
+      return `<div class="day"><div class="n">${DIAS[day].slice(0,3)}</div>${svg(wmo(d.weather_code[i + 1])[0], 30)}
+        <div class="t">${Math.round(d.temperature_2m_max[i + 1])}°</div><div class="l">${Math.round(d.temperature_2m_min[i + 1])}°</div></div>`;
+    }).join("");
+  } catch (e) {
+    $("#wxCond").textContent = "Sin conexión";
+  }
+}
+weather(); setInterval(weather, 30 * 60 * 1000);
+
+/* ---------- Apps ---------- */
+const APPS = [
+  ["Mi Cine",     "cl.jorgeflore.micinetv",             "#e5484d"],
+  ["Netflix",     "com.netflix.ninja",                  "#4a1416"],
+  ["HBO Max",     "com.wbd.stream",                     "#2a2d6a"],
+  ["Movistar TV", "cl.movistarplay",                    "#0f4a6e"],
+  ["YouTube",     "com.google.android.youtube.tv",      "#5a1e20"],
+  ["Crunchyroll", "com.crunchyroll.crunchyroid",        "#6a3214"],
+  ["Prime Video", "com.amazon.amazonvideo.livingroom",  "#12506e"],
+  ["Play Store",  "com.android.vending",                "#1f5a3a"]
+];
+function drawApps(){
+  $("#apps").innerHTML = APPS.map(([n, p, c]) =>
+    `<button class="app${A.isInstalled(p) ? "" : " off"}" style="background:${c}" data-pkg="${p}">${n}</button>`).join("");
+  $("#apps").querySelectorAll(".app").forEach(b => b.onclick = () => A.launch(b.dataset.pkg));
+}
+drawApps();
+
+const TV_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9aa3b2" stroke-width="2"><rect x="2" y="5" width="20" height="13" rx="2"/><path d="M8 21h8"/></svg>';
+$("#inputs").innerHTML = ["HDMI 1", "HDMI 2", "TV abierta"].map(n => `<button class="inp">${TV_ICON}${n}</button>`).join("");
+const ib = $("#inputs").querySelectorAll(".inp");
+ib[0].onclick = () => A.hdmi(1); ib[1].onclick = () => A.hdmi(2); ib[2].onclick = () => A.liveTv();
+$("#bSearch").onclick = () => A.search();
+$("#bSettings").onclick = () => A.settings();
+
+/* ---------- Navegación con el control remoto ---------- */
+const rows = () => [0, 1, 2].map(r => [...document.querySelector(`[data-row="${r}"]`).querySelectorAll("button")]);
+let pos = { r: 1, c: 0 };
+function paint(){
+  document.querySelectorAll("button.f").forEach(b => b.classList.remove("f"));
+  const b = rows()[pos.r][pos.c];
+  if (b) { b.classList.add("f"); b.focus({ preventScroll: true }); }
+}
+addEventListener("keydown", e => {
+  const R = rows(), row = R[pos.r];
+  let handled = true;
+  switch (e.key) {
+    case "ArrowLeft":  pos.c = Math.max(0, pos.c - 1); break;
+    case "ArrowRight": pos.c = Math.min(row.length - 1, pos.c + 1); break;
+    case "ArrowUp":    if (pos.r > 0) { pos.r--; pos.c = pos.r === 0 ? 0 : Math.min(pos.c, R[pos.r].length - 1); } break;
+    case "ArrowDown":  if (pos.r < 2) { pos.r++; pos.c = Math.min(pos.c, R[pos.r].length - 1); } break;
+    case "Enter": case " ": row[pos.c]?.click(); break;
+    default: handled = false;
+  }
+  if (handled) { e.preventDefault(); paint(); }
+}, true);
+window.onTvResume = () => { tick(); drawApps(); paint(); };
+window.onTvBack = () => { pos = { r: 1, c: 0 }; paint(); };
+paint();
+</script>
+</body>
+</html>
