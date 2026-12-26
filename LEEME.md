@@ -46,6 +46,20 @@ Para publicarlo a mano: pestaña Actions → "Publicar Worker en Cloudflare" →
 - Para el mejor resultado, nombra el archivo `Titulo (Año).mp4`.
 - Carátula propia: pon una imagen con el mismo nombre que la película (`Pelicula.jpg`), o `poster.jpg` en la carpeta de la película. Tiene prioridad sobre TMDB.
 
+## Series
+Crea una carpeta `Series` dentro de `Peliculas`, con una carpeta por serie y otra por temporada:
+
+```
+Peliculas/Series/Dark (2017)/Temporada 1/Dark S01E01.mp4
+Peliculas/Series/Dark (2017)/Temporada 1/Dark S01E01.es.srt
+Peliculas/Series/Dark (2017)/Temporada 2/Dark S02E01.mp4
+```
+
+- La temporada y el capítulo salen del nombre (`S01E02`, `1x02` o `T1E02`). Si solo dice `Episodio 2` o `02`, la temporada sale de la carpeta.
+- Lo que venga después del código se muestra como título del capítulo: `Dark S01E01 - Secretos.mp4`.
+- Carátula propia: `poster.jpg` en la carpeta de la serie.
+- Los especiales van en una carpeta `Especiales`.
+
 ## Formatos
 Funcionan **MP4 (H.264 + AAC)** y WebM en todos los dispositivos. Los MKV hay que convertirlos a MP4.
 Subtítulos: un `.srt` con el mismo nombre que la película, por ejemplo `Pelicula.mp4` + `Pelicula.es.srt`.

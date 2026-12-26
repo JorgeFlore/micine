@@ -226,14 +226,15 @@ export default {
         return json({ ok: true, session });
       }
 
-      if (pathname === "/meta") {
+      if (pathname === "/meta" || pathname === "/metatv") {
+        const kind = pathname === "/metatv" ? "tv" : "movie";
         if (!authed) return json({ error: "Sesión inválida" }, 401);
         if (!env.TMDB_KEY) return json({ error: "Falta TMDB_KEY" }, 501);
         const q = url.searchParams.get("q") || "", y = url.searchParams.get("y") || "";
-        const cacheKey = new Request("https://micine-cache/meta3?q=" + encodeURIComponent(q) + "&y=" + y);
+        const cacheKey = new Request(`https://micine-cache/${kind === "tv" ? "metatv" : "meta3"}?q=` + encodeURIComponent(q) + "&y=" + y);
         const hit = await caches.default.match(cacheKey);
         if (hit) return new Response(hit.body, { headers: { ...cors, "Content-Type": "application/json" } });
-        const meta = await tmdb(q, y, env.TMDB_KEY);
+        const meta = await tmdb(q, y, env.TMDB_KEY, kind);
         const res = new Response(JSON.stringify(meta), {
           headers: { "Content-Type": "application/json", "Cache-Control": "max-age=2592000" },
         });
@@ -410,13 +411,13 @@ async function tmdbSearch(q, key) {
 }
 
 /* ---------- Carátulas y sinopsis desde TMDB ---------- */
-async function tmdb(q, y, key) {
+async function tmdb(q, y, key, kind = "movie") {
   const isToken = key.startsWith("eyJ"); // token de lectura v4 o clave v3
   const search = async (lang, year) => {
     const p = new URLSearchParams({ query: q, language: lang, include_adult: "false" });
-    if (year) p.set("year", year);
+    if (year) p.set(kind === "tv" ? "first_air_date_year" : "year", year);
     if (!isToken) p.set("api_key", key);
-    const r = await fetch("https://api.themoviedb.org/3/search/movie?" + p,
+    const r = await fetch(`https://api.themoviedb.org/3/search/${kind}?` + p,
       { headers: isToken ? { Authorization: "Bearer " + key } : {} });
     if (!r.ok) throw new Error("TMDB " + r.status);
     return (await r.json()).results || [];
@@ -429,8 +430,8 @@ async function tmdb(q, y, key) {
   if (!overview) overview = ((await search("en-US", y)).find(x => x.id === m.id) || {}).overview || "";
   return {
     found: true,
-    title: m.title,
-    year: (m.release_date || "").slice(0, 4),
+    title: m.title || m.name,
+    year: (m.release_date || m.first_air_date || "").slice(0, 4),
     overview,
     poster: m.poster_path ? "https://image.tmdb.org/t/p/w342" + m.poster_path : null,
     rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : null,
@@ -441,7 +442,10 @@ async function tmdb(q, y, key) {
 const GENRES = { 28: "Acción", 12: "Aventura", 16: "Animación", 35: "Comedia", 80: "Crimen",
   99: "Documental", 18: "Drama", 10751: "Familia", 14: "Fantasía", 36: "Historia", 27: "Terror",
   10402: "Música", 9648: "Misterio", 10749: "Romance", 878: "Ciencia ficción", 10770: "Película de TV",
-  53: "Suspenso", 10752: "Bélica", 37: "Western" };
+  53: "Suspenso", 10752: "Bélica", 37: "Western",
+  // Géneros propios de las series
+  10759: "Acción y aventura", 10762: "Infantil", 10763: "Noticias", 10764: "Reality", 10765: "Ciencia ficción y fantasía",
+  10766: "Telenovela", 10767: "Talk show", 10768: "Bélica y política" };
 
 /* ---------- Token de Google con la cuenta de servicio ---------- */
 async function googleToken(env) {

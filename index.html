@@ -110,6 +110,14 @@
   .chip{display:inline-block;font-size:11px;border-radius:4px;padding:1px 7px;margin-left:6px;font-weight:600;vertical-align:middle}
   .chip.pendiente{background:#3a3320;color:#f5c451} .chip.agregada{background:#1d3a26;color:#7fd88f} .chip.rechazada{background:#3a2023;color:#ff9a9d}
   .vote.on{background:var(--acc);border-color:var(--acc);color:#fff}
+  #info .serie{flex:1;min-width:0}
+  .eps{display:flex;flex-direction:column;gap:6px;text-align:left}
+  .ep{padding:10px 12px} .ep .num{width:26px;text-align:center;font-weight:700;color:var(--mut);flex-shrink:0}
+  .ep.seen b{color:var(--mut)}
+  .epbar{height:3px;background:#fff2;border-radius:2px;margin-top:6px;overflow:hidden} .epbar i{display:block;height:100%;background:var(--acc)}
+  #btnNext{margin-left:auto;flex-shrink:0}
+  #nextUp{position:absolute;right:24px;bottom:84px;z-index:31;background:var(--card);border:1px solid #333a47;border-radius:12px;padding:14px 16px;max-width:min(360px,90vw)}
+  #nextUp small{color:var(--mut)} #nextUp b{display:block;margin:4px 0 12px} #nextUp div{display:flex;gap:8px}
   .reply{font-size:13px;color:#cfd5df;margin-top:4px;font-style:italic}
   #toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(70px + env(safe-area-inset-top));z-index:14;background:#1d3a26;color:#e9ffe9;border:1px solid #2f6b40;border-radius:12px;padding:12px 16px;max-width:min(520px,92vw);box-shadow:0 8px 24px rgba(0,0,0,.4);cursor:pointer;display:none;font-size:14px}
   #toast.on{display:block}
@@ -137,7 +145,7 @@
 <body>
 <header>
   <h1>Mi <span>Cine</span></h1>
-  <input type="search" id="q" placeholder="Buscar película…" hidden>
+  <input type="search" id="q" placeholder="Buscar película o serie…" hidden>
   <button id="btnReq" hidden>🎬 Pedir</button>
   <button id="who" hidden></button>
   <button id="btnInstall" class="pri" hidden>Instalar app</button>
@@ -161,14 +169,16 @@
   <div id="pbar">
     <button id="btnBack">← Volver</button>
     <span class="t" id="ptitle"></span>
+    <button id="btnNext" hidden>Siguiente ⏭</button>
   </div>
   <div id="stage"></div>
 </div>
 
 <script>
 /* ============ VERSIÓN ============ */
-const APP_VERSION = "1.9.7";
+const APP_VERSION = "1.10.0";
 const NOVEDADES = [
+  ["1.10.0", "Series: capítulos agrupados por temporada, con continuar donde quedaste y paso automático al siguiente"],
   ["1.9.7", "Prueba de velocidad del envío a la TV (diagnóstico del administrador)"],
   ["1.9.6", "El diagnóstico detecta MP4 fragmentados y audio HE-AAC, que fallan en algunas TVs"],
   ["1.9.5", "Diagnóstico de formato más detallado: resolución, perfil, nivel, profundidad de color y canales de audio"],
@@ -200,7 +210,7 @@ const store = {
   set(k, v){ try{ localStorage.setItem("micine:"+k, JSON.stringify(v)); }catch{} }
 };
 
-let token = null, tokenExp = 0, folderId = null, user = null, movies = [], current = null;
+let token = null, tokenExp = 0, folderId = null, user = null, movies = [], series = [], current = null;
 
 /* ---------- Service worker (streaming con autorización) ---------- */
 const swReady = "serviceWorker" in navigator
@@ -454,7 +464,7 @@ async function showAccount(){
     const el = $("#cLog"); el.innerHTML = `<div style="color:var(--mut)">Cargando…</div>`;
     try {
       const list = await wapi("/admin/castlog");
-      const name = id => movies.find(x => x.id === id)?.q || "subtítulo/otra";
+      const name = id => [...movies, ...series.flatMap(s => s.eps)].find(x => x.id === id)?.q || "subtítulo/otra";
       const dev = ua => /CrKey/.test(ua) ? "Chromecast" : /Android/.test(ua) ? "Android TV" : /Web0S|webOS/.test(ua) ? "LG" : /Tizen/.test(ua) ? "Samsung" : (ua.split(" ")[0] || "?");
       el.innerHTML = list.length ? `<div style="font-size:12px;margin-top:8px;max-height:260px;overflow:auto">` + list.map(r =>
         `<div style="border-bottom:1px solid #2c313c;padding:4px 0">${new Date(r.t).toLocaleTimeString("es-CL")} ·
@@ -539,11 +549,11 @@ async function listChildren(id){
   } while (pageToken);
   return out;
 }
-async function scan(id, depth = 0, acc = { videos: [], subs: [], imgs: [] }){
+async function scan(id, depth = 0, acc = { videos: [], subs: [], imgs: [] }, path = []){
   const items = await listChildren(id), sub = [];
   for (const f of items) {
-    if (f.mimeType === "application/vnd.google-apps.folder") { if (depth < 4) sub.push(scan(f.id, depth + 1, acc)); }
-    else if (f.mimeType.startsWith("video/") || VIDEO_EXT.test(f.name)) acc.videos.push({ ...f, folder: id });
+    if (f.mimeType === "application/vnd.google-apps.folder") { if (depth < 4) sub.push(scan(f.id, depth + 1, acc, [...path, { id: f.id, name: f.name }])); }
+    else if (f.mimeType.startsWith("video/") || VIDEO_EXT.test(f.name)) acc.videos.push({ ...f, folder: id, path });
     else if (/\.(srt|vtt)$/i.test(f.name)) acc.subs.push({ ...f, folder: id });
     else if (/\.(jpe?g|png|webp)$/i.test(f.name)) acc.imgs.push({ ...f, folder: id });
   }
@@ -558,18 +568,27 @@ async function start(){
     return;
   }
   if (!store.get("session", null)) return showLogin();
-  app.innerHTML = `<div class="center">Cargando tus películas…</div>`;
+  app.innerHTML = `<div class="center">Cargando tu cine…</div>`;
   try {
     await ensureToken();
     ["#q","#who","#btnReq"].forEach(s => $(s).hidden = false);
     checkRequests();
     $("#who").textContent = "👤 " + user;
     const { videos, subs, imgs } = await scan(folderId);
-    movies = videos.map(v => {
+    const eps = [], films = [];
+    // El nombre del subtítulo debe ser el del video, solo o seguido de algo como ".es" ("Episodio 1" no es "Episodio 10")
+    const subsOf = (lb, here) => here.filter(s => { const n = s.name.toLowerCase(); return n.startsWith(lb) && !/^[\p{L}\d]/u.test(n.slice(lb.length)); });
+    for (const v of videos) {
+      const info = parseEpisode(v);
+      if (info) eps.push({ v, info, subs: subsOf(v.name.replace(/\.[^.]+$/, "").toLowerCase(), subs.filter(s => s.folder === v.folder)) });
+      else films.push(v);
+    }
+    series = buildSeries(eps, imgs);
+    movies = films.map(v => {
       const base = v.name.replace(/\.[^.]+$/, "");
       const lb = base.toLowerCase();
       const here = subs.filter(s => s.folder === v.folder);
-      const exact = here.filter(s => s.name.toLowerCase().startsWith(lb));
+      const exact = subsOf(lb, here);
       const alone = videos.filter(x => x.folder === v.folder).length === 1;
       // Carátula propia: imagen con el mismo nombre, o poster/cover/folder.jpg en su carpeta
       const pics = imgs.filter(i => i.folder === v.folder);
@@ -598,6 +617,115 @@ function hue(s){ let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 
 function fmtSize(b){ b = +b || 0; return b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : (b / 1e6).toFixed(0) + " MB"; }
 function fmtDur(ms){ if (!ms) return ""; const m = Math.round(ms / 60000); return Math.floor(m / 60) + "h " + (m % 60) + "m"; }
 function esc(s){ return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+/* ---------- Series: agrupar capítulos por serie y temporada ---------- */
+const plain = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const SERIES_ROOT = /^(series?|series de tv|tv shows?)$/;
+/* "Temporada 1", "T1", "S01", "Dark - Temporada 2", "Especiales" → { name, season } */
+function seasonFolder(name){
+  const s = name.replace(/[._]/g, " ").trim();
+  if (/^(especiales?|specials?|extras)$/i.test(s)) return { name: "", season: 0 };
+  let m = s.match(/^(?:t|s|temp)\s*0*(\d{1,2})$/i);
+  if (m) return { name: "", season: +m[1] };
+  m = s.match(/^(.*?)[\s\-(\[]*\b(?:temporada|season)\s*0*(\d{1,2})(?!\d)/i) || s.match(/^(.*?)[\s\-(\[]+S(\d{2})(?![\dE])/i);
+  if (m) return { name: m[1].trim(), season: +m[2] };
+  m = s.match(/^(\d{1,2})\s*(?:ra|da|ta|ma|va|na|ª|a)?\s+temporada$/i);
+  return m ? { name: "", season: +m[1] } : null;
+}
+/* "Dark S01E02 - Título", "Dark 1x02", "T1E02", "Temporada 1 Capítulo 2" */
+function episodeCode(base){
+  const s = base.replace(/[._]/g, " ");
+  const m = s.match(/(?:^|[^\p{L}\d])[ST](\d{1,2})[\s-]*(?:EP?|C)\s*(\d{1,3})(?:\s*-?\s*E(\d{1,3}))?(?!\d)/iu)
+    || s.match(/(?:^|[^\p{L}\d])(\d{1,2})x(\d{2,3})(?!\d)/iu)
+    || s.match(/(?:^|[^\p{L}\d])(?:temporada|season)\s*(\d{1,2})[\s-]*(?:episodio|episode|cap[ií]tulo|cap|ep)\s*(\d{1,3})(?!\d)/iu);
+  if (!m) return null;
+  return { season: +m[1], ep: +m[2], ep2: m[3] ? +m[3] : null, before: s.slice(0, m.index), after: s.slice(m.index + m[0].length) };
+}
+function splitYear(s){
+  const m = s.match(/^(.+?)[\s(\[-]+((?:19|20)\d\d)[)\]]?$/);
+  return m ? [m[1].trim(), m[2]] : [s, ""];
+}
+/* Devuelve { show, year, season, ep, ep2, epTitle, folder } si el video es un capítulo; null si es una película */
+function parseEpisode(v){
+  const base = v.name.replace(/\.[^.]+$/, ""), code = episodeCode(base);
+  const path = v.path.filter(p => plain(p.name) !== "convertidas");
+  const root = path.findIndex(p => SERIES_ROOT.test(plain(p.name)));
+  const seasons = path.map(p => seasonFolder(p.name));
+  const si = seasons.findIndex((x, i) => x && i > root);
+  let show = "", folder = null;
+  if (root >= 0 && path[root + 1] && si !== root + 1) { folder = path[root + 1]; show = folder.name; }
+  else if (si >= 0 && seasons[si].name) { folder = path[si]; show = seasons[si].name; }
+  else if (si > 0 && si - 1 !== root) { folder = path[si - 1]; show = folder.name; }
+  if (!show && !code) return null;          // película suelta
+  if (!show) show = cleanTitle(code.before).replace(/[\s\-–([]+$/, "");
+  if (!show && path.length && path.length - 1 !== root) { folder = path[path.length - 1]; show = folder.name; }
+  if (!show) return null;
+  const [name, year] = splitYear(cleanTitle(show) || show);
+  const s = cleanTitle(base);
+  let season = code ? code.season : si >= 0 ? seasons[si].season : 1, ep = code ? code.ep : null, rest = code ? code.after : "";
+  if (!code) {
+    const m = s.match(/(?:^|[^\p{L}\d])(?:episodio|episode|cap[ií]tulo|cap|ep|e)\s*0*(\d{1,3})(?!\d)(.*)$/iu)
+      || s.match(/^\s*0*(\d{1,3})(?!\d)(.*)$/) || s.match(/\s0*(\d{1,3})()$/);
+    if (m) { ep = +m[1]; rest = m[2]; } else rest = s;
+  }
+  const epTitle = cleanTitle(rest).replace(/^[\s\-–:)\]]+|[\s\-–(\[]+$/g, "");
+  return { show: name, year, season, ep, ep2: code?.ep2 || null, epTitle, folder };
+}
+/* Separa la lista de Drive en películas (movies) y series */
+function buildSeries(eps, imgs){
+  const groups = new Map();
+  // Si hay "Dark (2017)" y también "Dark", son la misma; dos años distintos son series distintas
+  const years = {};
+  for (const e of eps) if (e.info.year) (years[plain(e.info.show)] ||= new Set()).add(e.info.year);
+  for (const e of eps) {
+    const k = plain(e.info.show), ys = years[k];
+    const year = e.info.year || (ys?.size === 1 ? [...ys][0] : "");
+    const key = k + "|" + year;
+    if (!groups.has(key)) groups.set(key, { isSeries: true, id: "serie-" + encodeURIComponent(key), title: e.info.show, q: e.info.show, year, eps: [], folders: new Set() });
+    const g = groups.get(key);
+    if (e.info.folder) g.folders.add(e.info.folder.id);
+    g.eps.push(e);
+  }
+  const rank = n => n === 0 ? 1e6 : n;       // los especiales van al final
+  return [...groups.values()].map(g => {
+    g.eps = g.eps.map(({ v, info, subs }) => {
+      const code = `T${info.season}` + (info.ep === null ? "" : ` E${info.ep}${info.ep2 ? "-" + info.ep2 : ""}`);
+      const label = info.season === 0 ? "Especial" + (info.ep === null ? "" : " " + info.ep) : code;
+      const title = `${g.title} · ${label}${info.epTitle ? " · " + info.epTitle : ""}`;
+      return { ...v, show: g, season: info.season, ep: info.ep, epTitle: info.epTitle, label, title, q: title, year: "", pic: null, subs };
+    }).sort((a, b) => rank(a.season) - rank(b.season) || (a.ep ?? 1e6) - (b.ep ?? 1e6) || a.name.localeCompare(b.name, "es", { numeric: true }));
+    g.seasons = [...new Set(g.eps.map(e => e.season))];
+    g.createdTime = g.eps.reduce((t, e) => (e.createdTime || "") > t ? e.createdTime : t, "");
+    const pics = imgs.filter(i => g.folders.has(i.folder));
+    g.pic = pics.find(i => /^(poster|cover|folder|caratula)\./i.test(i.name))
+      || pics.find(i => plain(splitYear(i.name.replace(/\.[^.]+$/, ""))[0]) === plain(g.title)) || null;
+    return g;
+  }).sort((a, b) => a.title.localeCompare(b.title, "es"));
+}
+const library = () => [...movies, ...series];
+const findItem = id => library().find(m => m.id === id);
+const seasonCount = s => s.seasons.filter(n => n !== 0).length;   // sin contar los especiales
+const seasonName = n => n === 0 ? "Especiales" : "Temporada " + n;
+const nameOf = m => m.show ? `${metaOf(m.show)?.title || m.show.title} · ${m.label}` : metaOf(m)?.title || m.q;
+/* Un capítulo cuenta como visto si terminó o si quedó en los créditos */
+function epDone(e){
+  const pr = getProg(e.id), dur = (+e.videoMediaMetadata?.durationMillis || 0) / 1000;
+  return pr.d || (dur > 0 && pr.p > dur * 0.95);
+}
+const epStarted = e => epDone(e) || getProg(e.id).p > 60;
+function nextEpisode(e){
+  const n = e?.show ? e.show.eps[e.show.eps.indexOf(e) + 1] : null;
+  return n && (n.season !== 0 || e.season === 0) ? n : null;   // no saltar solo a los especiales
+}
+/* Capítulo que toca ver: { ep, started, finished, t } */
+function resumeOf(s){
+  const seen = s.eps.filter(epStarted);
+  if (!seen.length) return { ep: s.eps[0], started: false, finished: false, t: 0 };
+  const last = seen.reduce((a, b) => getProg(b.id).t >= getProg(a.id).t ? b : a), t = getProg(last.id).t;
+  if (!epDone(last)) return { ep: last, started: true, finished: false, t };
+  const n = nextEpisode(last);
+  return n ? { ep: n, started: true, finished: false, t } : { ep: s.eps[0], started: true, finished: true, t };
+}
+
 /* ---------- Avance ("Seguir viendo"), sincronizado entre dispositivos ---------- */
 const progKey = id => "prog:" + user + ":" + id;
 function getProg(id){
@@ -637,35 +765,40 @@ async function pullProgress(){
 }
 document.addEventListener("visibilitychange", async () => {
   if (document.hidden) { saveNow(); flushProgress(true); return; }
-  if (movies.length && !$("#player").classList.contains("on") && await pullProgress()) render();
+  if (library().length && !$("#player").classList.contains("on") && await pullProgress()) render();
 });
 
-function cardHTML(m){
-  const p = getProg(m.id).p;
-  const dur = +m.videoMediaMetadata?.durationMillis || 0;
+function cardHTML(m, cont){
+  // En "Seguir viendo", la tarjeta de una serie muestra el capítulo que toca
+  const at = m.isSeries ? resumeOf(m).ep : m;
+  const p = m.isSeries && cont !== true ? 0 : getProg(at.id).p;
+  const dur = +at.videoMediaMetadata?.durationMillis || 0;
+  const right = m.isSeries ? "" : fmtSize(m.size);
+  const left = m.isSeries ? (cont === true ? at.label : seasonCount(m) > 1 ? `${seasonCount(m)} temporadas` : `${m.eps.length} cap.`)
+    : [m.year || metaOf(m)?.year, fmtDur(dur)].filter(Boolean).join(" · ");
   const pct = p && dur ? Math.min(100, p * 1000 / dur * 100) : 0;
   const h = hue(m.title);
   const img = posterOf(m);
-  return `<div class="card" data-id="${m.id}">
+  return `<div class="card" data-id="${m.id}"${cont === true ? " data-cont" : ""}>
     <div class="poster${img ? " img" : ""}" style="background:${img ? `url('${img}')` : `linear-gradient(160deg,hsl(${h} 45% 32%),hsl(${(h + 40) % 360} 50% 14%))`};${img ? "background-size:cover;background-position:center" : ""}">${esc(m.q)}</div>
     <div class="ttl">${img ? esc(m.q) : ""}</div>
-    <div class="meta"><span>${[m.year || metaOf(m)?.year, fmtDur(dur)].filter(Boolean).join(" · ")}</span><span>${fmtSize(m.size)}</span></div>
+    <div class="meta"><span>${left}</span><span>${right}</span></div>
     ${pct ? `<div class="prog" style="width:${pct}%"></div>` : ""}</div>`;
 }
 
 /* ---------- Carátulas ---------- */
 const picUrls = {}; // id de película → URL de su imagen propia de Drive
-const metaKey = m => "meta3:" + m.q.toLowerCase() + "|" + m.year;
+const metaKey = m => m.show ? metaKey(m.show) : (m.isSeries ? "metatv:" : "meta3:") + m.q.toLowerCase() + "|" + m.year;
 const metaOf = m => store.get(metaKey(m), null);
-const posterOf = m => picUrls[m.id] || metaOf(m)?.poster || null;
+const posterOf = m => picUrls[(m.show || m).id] || metaOf(m)?.poster || null;
 function refreshCard(m){
   document.querySelectorAll(`.card[data-id="${m.id}"]`).forEach(c => {
-    const tmp = document.createElement("div"); tmp.innerHTML = cardHTML(m);
+    const tmp = document.createElement("div"); tmp.innerHTML = cardHTML(m, "cont" in c.dataset);
     const n = tmp.firstElementChild; n.onclick = c.onclick; c.replaceWith(n);
   });
 }
 async function loadPosters(){
-  const queue = movies.slice();
+  const queue = library();
   const worker = async () => {
     for (let m; (m = queue.shift()); ) {
       try {
@@ -674,7 +807,7 @@ async function loadPosters(){
           picUrls[m.id] = URL.createObjectURL(blob); refreshCard(m);
         }
         if (!metaOf(m)) {
-          const r = await fetch(`${WORKER_URL}/meta?q=${encodeURIComponent(m.q)}&y=${m.year}`,
+          const r = await fetch(`${WORKER_URL}/${m.isSeries ? "metatv" : "meta"}?q=${encodeURIComponent(m.q)}&y=${m.year}`,
             { headers: { Authorization: "Bearer " + store.get("session", "") } });
           if (r.status === 501) return; // sin TMDB_KEY configurada
           if (r.ok) { store.set(metaKey(m), await r.json()); refreshCard(m); }
@@ -683,7 +816,7 @@ async function loadPosters(){
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
-  if (movies.some(m => metaOf(m)) && !$("#q").value && !$("#player").classList.contains("on")) {
+  if (library().some(m => metaOf(m)) && !$("#q").value && !$("#player").classList.contains("on")) {
     const y = scrollY; render(); scrollTo(0, y);
   }
 }
@@ -801,6 +934,7 @@ function mp4Details(b, t){
 
 /* ---------- Ficha de la película ---------- */
 function showInfo(m){
+  if (m.isSeries) return showSeries(m);
   const meta = metaOf(m) || {}, img = posterOf(m);
   const dur = fmtDur(+m.videoMediaMetadata?.durationMillis || 0);
   const pr = getProg(m.id), pos = pr.p;
@@ -834,10 +968,58 @@ function showInfo(m){
   if ($("#iRestart")) $("#iRestart").onclick = () => { setProg(m.id, 0, false); close(); play(m); };
 }
 $("#info").onclick = e => { if (e.target.id === "info") $("#info").classList.remove("on"); };
+/* ---------- Ficha de la serie: temporadas y capítulos ---------- */
+function showSeries(s, season){
+  const meta = metaOf(s) || {}, img = posterOf(s), r = resumeOf(s), canCast = castAvailable();
+  let sel = season ?? r.ep.season;
+  const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+  const regular = seasonCount(s);
+  const sub = [meta.year || s.year, regular ? plural(regular, "temporada", "temporadas") : "", plural(s.eps.length, "capítulo", "capítulos"),
+    meta.rating ? "⭐ " + meta.rating : ""].filter(Boolean).join(" · ");
+  $("#info .box").innerHTML = `
+    ${img ? `<img src="${img}" alt="">` : ""}
+    <div class="serie"><h2>${esc(meta.title || s.title)}</h2><div class="sub">${esc(sub)}</div>
+      <p>${esc(meta.overview || "Sin sinopsis.")}</p>
+      <div class="acts">
+        <button class="pri" id="iPlay">▶ ${r.finished ? "Ver de nuevo" : r.started ? "Continuar" : "Ver"} ${esc(r.ep.label)}</button>
+        ${canCast ? `<button id="iCast">📺 ${esc(r.ep.label)} en la TV</button>` : ""}
+        <button id="iClose">Cerrar</button>
+      </div>
+      <div class="tabs" id="sTabs">${s.seasons.map(n => `<button data-s="${n}">${seasonName(n)}</button>`).join("")}</div>
+      <div class="eps" id="sEps"></div></div>`;
+  $("#info").classList.add("on");
+  const close = () => $("#info").classList.remove("on");
+  $("#iClose").onclick = close;
+  $("#iPlay").onclick = () => { close(); play(r.ep); };
+  if (canCast) $("#iCast").onclick = () => { close(); castMovie(r.ep); };
+  const draw = () => {
+    $("#sTabs").querySelectorAll("button").forEach(b => b.classList.toggle("on", +b.dataset.s === sel));
+    const list = s.eps.filter(e => e.season === sel);
+    $("#sEps").innerHTML = list.map((e, i) => {
+      const durMs = +e.videoMediaMetadata?.durationMillis || 0, done = epDone(e), p = getProg(e.id).p;
+      const pct = !done && p > 60 && durMs ? Math.min(100, p * 1e5 / durMs) : 0;
+      return `<div class="sr ep${done ? " seen" : ""}" data-i="${i}">
+        <span class="num">${e.ep ?? "·"}</span>
+        <div class="tx"><b>${esc(e.epTitle || (e.ep === null ? e.name.replace(/\.[^.]+$/, "") : "Capítulo " + e.ep))}</b>
+          <small>${[done ? "✓ Visto" : "", fmtDur(durMs), e.subs.length ? "Subtítulos" : ""].filter(Boolean).join(" · ")}</small>
+          ${pct ? `<div class="epbar"><i style="width:${pct}%"></i></div>` : ""}</div>
+        ${canCast ? `<button class="ec" title="Ver en la TV">📺</button>` : ""}</div>`;
+    }).join("");
+    $("#sEps").querySelectorAll(".ep").forEach(row => {
+      const e = list[+row.dataset.i];
+      row.onclick = () => { close(); play(e); };
+      const c = row.querySelector(".ec");
+      if (c) c.onclick = ev => { ev.stopPropagation(); close(); castMovie(e); };
+    });
+  };
+  $("#sTabs").querySelectorAll("button").forEach(b => b.onclick = () => { sel = +b.dataset.s; draw(); });
+  draw();
+}
+
 let heroId = null;
 function pickHero(cont){
-  if (heroId && movies.some(m => m.id === heroId)) return movies.find(m => m.id === heroId);
-  const withArt = movies.filter(m => metaOf(m)?.backdrop);
+  if (heroId && findItem(heroId)) return findItem(heroId);
+  const withArt = library().filter(m => metaOf(m)?.backdrop);
   if (!withArt.length) return null;
   // Prioriza lo que estás viendo; si no, una al azar entre las más nuevas
   const pool = cont.filter(m => metaOf(m)?.backdrop);
@@ -846,33 +1028,36 @@ function pickHero(cont){
   heroId = m.id; return m;
 }
 function heroHTML(m){
-  const meta = metaOf(m) || {}, pr = getProg(m.id);
-  const dur = fmtDur(+m.videoMediaMetadata?.durationMillis || 0);
+  const meta = metaOf(m) || {}, pr = getProg(m.id), r = m.isSeries ? resumeOf(m) : null;
+  const dur = r ? (seasonCount(m) > 1 ? seasonCount(m) + " temporadas" : m.eps.length + " cap.") : fmtDur(+m.videoMediaMetadata?.durationMillis || 0);
+  const label = r ? (r.started && !r.finished ? "Continuar " : "Ver ") + r.ep.label : pr.p > 60 && !pr.d ? "Continuar" : "Ver";
   const bits = [meta.year || m.year, dur, meta.rating ? "⭐ " + meta.rating : ""].filter(Boolean).join(" · ");
   const g = (meta.genres || []).slice(0, 2).map(x => `<span class="g">${esc(x)}</span>`).join("");
   return `<section class="hero" style="background-image:url('${meta.backdrop}')"><div class="hc">
     <h2>${esc(meta.title || m.q)}</h2><div class="hs">${esc(bits)}${g}</div>
     <p>${esc(meta.overview || "")}</p>
-    <div class="acts"><button class="w" id="hPlay">▶ ${pr.p > 60 && !pr.d ? "Continuar" : "Ver"}</button>
+    <div class="acts"><button class="w" id="hPlay">▶ ${esc(label)}</button>
     <button class="gr" id="hInfo">ⓘ Más info</button></div></div></section>`;
 }
-function rowHTML(title, list){
+function rowHTML(title, list, cont){
   if (!list.length) return "";
   return `<h3 class="sec">${esc(title)}</h3><div class="rowwrap"><button class="arr l">‹</button>
-    <div class="row">${list.map(cardHTML).join("")}</div><button class="arr r">›</button></div>`;
+    <div class="row">${list.map(m => cardHTML(m, cont)).join("")}</div><button class="arr r">›</button></div>`;
 }
 function render(){
   const q = $("#q").value.trim().toLowerCase();
-  if (!movies.length) { app.innerHTML = `<div class="center"><h2>Todavía no hay películas</h2><p>Súbelas a la carpeta de Drive y recarga.</p></div>`; return; }
-  const bind = () => app.querySelectorAll(".card").forEach(c => c.onclick = () => showInfo(movies.find(m => m.id === c.dataset.id)));
+  if (!library().length) { app.innerHTML = `<div class="center"><h2>Todavía no hay películas ni series</h2><p>Súbelas a la carpeta de Drive y recarga.</p></div>`; return; }
+  const bind = () => app.querySelectorAll(".card").forEach(c => c.onclick = () => showInfo(findItem(c.dataset.id)));
   if (q) {
-    const list = movies.filter(m => (m.title + " " + (metaOf(m)?.title || "")).toLowerCase().includes(q));
-    app.innerHTML = `<h3 class="sec">Resultados (${list.length})</h3><div class="grid">${list.map(cardHTML).join("")}</div>`;
+    const list = library().filter(m => (m.title + " " + (metaOf(m)?.title || "")).toLowerCase().includes(q));
+    app.innerHTML = `<h3 class="sec">Resultados (${list.length})</h3><div class="grid">${list.map(m => cardHTML(m)).join("")}</div>`;
     return bind();
   }
-  const cont = movies.filter(m => { const pr = getProg(m.id); return pr.p > 60 && !pr.d; })
-    .sort((a, b) => getProg(b.id).t - getProg(a.id).t);
-  const recent = movies.slice().sort((a, b) => (b.createdTime || "").localeCompare(a.createdTime || "")).slice(0, 12);
+  const cont = [
+    ...movies.map(m => ({ m, pr: getProg(m.id) })).filter(x => x.pr.p > 60 && !x.pr.d).map(x => ({ m: x.m, t: x.pr.t })),
+    ...series.map(s => ({ m: s, r: resumeOf(s) })).filter(x => x.r.started && !x.r.finished).map(x => ({ m: x.m, t: x.r.t })),
+  ].sort((a, b) => b.t - a.t).map(x => x.m);
+  const recent = library().sort((a, b) => (b.createdTime || "").localeCompare(a.createdTime || "")).slice(0, 12);
   const byGenre = {};
   for (const m of movies) for (const g of metaOf(m)?.genres || []) (byGenre[g] ||= []).push(m);
   const genres = Object.entries(byGenre).filter(([, l]) => l.length >= 2 || movies.length < 12)
@@ -880,12 +1065,13 @@ function render(){
   const hero = pickHero(cont);
   app.innerHTML =
     (hero ? heroHTML(hero) : "") +
-    rowHTML("Seguir viendo", cont) +
+    rowHTML("Seguir viendo", cont, true) +
     rowHTML("Agregadas recientemente", recent) +
+    rowHTML("Series", series) +
     genres.map(([g, l]) => rowHTML(g, l)).join("") +
-    `<h3 class="sec">Todas (${movies.length})</h3><div class="grid">${movies.map(cardHTML).join("")}</div>`;
+    (movies.length ? `<h3 class="sec">${series.length ? "Todas las películas" : "Todas"} (${movies.length})</h3><div class="grid">${movies.map(m => cardHTML(m)).join("")}</div>` : "");
   bind();
-  if (hero) { $("#hPlay").onclick = () => play(hero); $("#hInfo").onclick = () => showInfo(hero); }
+  if (hero) { $("#hPlay").onclick = () => play(hero.isSeries ? resumeOf(hero).ep : hero); $("#hInfo").onclick = () => showInfo(hero); }
   app.querySelectorAll(".rowwrap").forEach(w => {
     const row = w.querySelector(".row");
     w.querySelector(".l").onclick = () => row.scrollBy({ left: -row.clientWidth * 0.85, behavior: "smooth" });
@@ -900,7 +1086,9 @@ function srtToVtt(s){
     .replace(/(\d\d:\d\d:\d\d),(\d\d\d)/g, "$1.$2").replace(/^\d+\n(?=\d\d:)/gm, "");
 }
 async function play(m){
+  clearNext();
   current = m;
+  $("#btnNext").hidden = !nextEpisode(m);
   $("#ptitle").textContent = m.title;
   $("#player").classList.add("on");
   try { await document.documentElement.requestFullscreen?.(); } catch {}
@@ -909,6 +1097,7 @@ async function play(m){
   stage.innerHTML = `<div class="center">Cargando…</div>`;
   try { await ensureToken(); } catch { return; }
   const reg = await swReady;
+  if (current !== m) return;                // volvió atrás o eligió otro mientras cargaba
   if (!reg || !navigator.serviceWorker.controller) {
     stage.innerHTML = `<div class="center">Hay que recargar la página una vez. <button onclick="location.reload()">Recargar</button></div>`;
     return;
@@ -928,10 +1117,14 @@ async function play(m){
       v.appendChild(t);
     } catch (e) { console.warn("subtítulo", e); }
   }
-  const pos = getProg(m.id).p;
+  if (current !== m) return;
+  const pos = m.show && epDone(m) ? 0 : getProg(m.id).p;
   v.addEventListener("loadedmetadata", () => { if (pos > 10 && pos < v.duration - 30) v.currentTime = pos; }, { once: true });
   v.addEventListener("timeupdate", () => { if (Math.floor(v.currentTime) % 5 === 0) saveNow(); });
-  v.addEventListener("ended", () => { setProg(m.id, 0, true); flushProgress(); });
+  v.addEventListener("ended", () => {
+    setProg(m.id, 0, true); flushProgress();
+    const n = nextEpisode(m); if (n) offerNext(m, n);
+  });
   v.addEventListener("pause", () => { saveNow(); flushProgress(); });
   v.addEventListener("error", () => {
     stage.innerHTML = `<div class="center"><h2>Este archivo no se puede reproducir en el navegador</h2>
@@ -939,15 +1132,42 @@ async function play(m){
   });
   stage.innerHTML = ""; stage.appendChild(v);
 }
+/* ---------- Siguiente capítulo ---------- */
+let nextTimer = null;
+function clearNext(){ clearInterval(nextTimer); nextTimer = null; $("#nextUp")?.remove(); }
+function playNext(from, n){
+  clearNext();
+  $("#stage").innerHTML = "";               // el video anterior ya no debe guardar avance
+  setProg(from.id, 0, true); flushProgress();
+  play(n);
+}
+function offerNext(from, n){
+  clearNext();
+  let left = 8;
+  const el = document.createElement("div"); el.id = "nextUp";
+  el.innerHTML = `<small>Siguiente capítulo en <span>${left}</span> s</small><b>${esc(n.label)}${n.epTitle ? " · " + esc(n.epTitle) : ""}</b>
+    <div><button class="pri">▶ Ver ahora</button><button class="no">Cancelar</button></div>`;
+  $("#player").appendChild(el);
+  el.querySelector(".pri").onclick = () => playNext(from, n);
+  el.querySelector(".no").onclick = clearNext;
+  el.querySelector(".pri").focus();
+  nextTimer = setInterval(() => {
+    if (--left <= 0) return playNext(from, n);
+    el.querySelector("span").textContent = left;
+  }, 1000);
+}
+$("#btnNext").onclick = () => { const n = nextEpisode(current); if (n) playNext(current, n); };
 function saveNow(){
   const v = $("#stage video");
   if (v && current && v.currentTime > 0 && !v.ended) setProg(current.id, v.currentTime, false);
 }
 $("#btnBack").onclick = () => {
-  saveNow(); flushProgress(); $("#stage").innerHTML = ""; $("#player").classList.remove("on");
+  const was = current;
+  clearNext(); saveNow(); flushProgress(); current = null; $("#stage").innerHTML = ""; $("#player").classList.remove("on");
   try { screen.orientation?.unlock?.(); } catch {}
   if (document.fullscreenElement) document.exitFullscreen?.();
   render();
+  if (was?.show) showSeries(was.show);      // de vuelta a los capítulos
 };
 window.addEventListener("pagehide", () => { saveNow(); flushProgress(true); });
 
@@ -975,7 +1195,11 @@ window.__onGCastApiAvailable = ok => {
   rpc.addEventListener(E.PLAYER_STATE_CHANGED, () => {
     if (castingMovie && rp.playerState === chrome.cast.media.PlayerState.IDLE && castSaveTick > 10) {
       const finished = rp.duration && lastCastTime > rp.duration - 90;
-      if (finished) { setProg(castingMovie.id, 0, true); flushProgress(); castingMovie = null; }
+      if (finished) {
+        const n = nextEpisode(castingMovie);
+        setProg(castingMovie.id, 0, true); flushProgress(); castingMovie = null;
+        if (n && rp.isConnected) { castMovie(n); return; }
+      }
       endCastUI();
     }
   });
@@ -1002,7 +1226,7 @@ async function castMovie(m){
     info.streamType = chrome.cast.media.StreamType.BUFFERED;
     const meta = metaOf(m) || {};
     info.metadata = new chrome.cast.media.MovieMediaMetadata();
-    info.metadata.title = meta.title || m.q;
+    info.metadata.title = nameOf(m);
     if (meta.poster) info.metadata.images = [new chrome.cast.Image(meta.poster)];
     info.tracks = link.subs.map((u, i) => {
       const t = new chrome.cast.media.Track(i + 1, chrome.cast.media.TrackType.TEXT);
@@ -1014,7 +1238,7 @@ async function castMovie(m){
     });
     const req = new chrome.cast.media.LoadRequest(info);
     const pr = getProg(m.id);
-    req.currentTime = pr.p > 10 && !pr.d ? pr.p : 0;
+    req.currentTime = pr.p > 10 && !pr.d && !(m.show && epDone(m)) ? pr.p : 0;
     req.autoplay = true;
     if (info.tracks.length) req.activeTrackIds = [1];
     await session.loadMedia(req);
@@ -1024,10 +1248,10 @@ async function castMovie(m){
     clearTimeout(castWatch);
     castWatch = setTimeout(() => {
       if (castingMovie !== m || rp?.currentTime > startAt + 2) return;
-      toast(`📺 La TV no logra reproducir <b>${esc(meta.title || m.q)}</b>.<br><small>Prueba reiniciar la TV, o pasa la película por
+      toast(`📺 La TV no logra reproducir <b>${esc(nameOf(m))}</b>.<br><small>Prueba reiniciar la TV, o pasa la película por
         <b>convertir.bat</b> (la deja lista para cualquier TV) y vuelve a subirla.</small>`, null);
     }, 40000);
-    $("#cbTitle").textContent = meta.title || m.q;
+    $("#cbTitle").textContent = nameOf(m);
     $("#cbDev").textContent = "📺 En " + (session.getCastDevice().friendlyName || "la TV");
     const img = posterOf(m); $("#cbImg").hidden = !img; if (img) $("#cbImg").src = img;
     $("#cbSeek").max = 1000; $("#cbPlay").textContent = "⏸";
@@ -1040,7 +1264,7 @@ async function castMovie(m){
 function endCastUI(){
   saveCast(); flushProgress();
   castingMovie = null; $("#castBar").classList.remove("on"); document.body.classList.remove("casting");
-  if (movies.length) render();
+  if (library().length) render();
 }
 function alertBox(msg){
   $("#info .box").innerHTML = `<div><p>${esc(msg)}</p><div class="acts"><button id="iClose">Cerrar</button></div></div>`;

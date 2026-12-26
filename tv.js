@@ -76,10 +76,13 @@
       const bx = b.left + b.width / 2, by = b.top + b.height / 2;
       const dx = bx - ax, dy = by - ay;
       let main, side;
+      // Las filas de capítulos son anchas: hacia arriba/abajo importa más la cercanía que el centro
+      const wide = cur.matches(".ep") || el.matches(".ep");
       if (dir === "right") { if (b.left < a.right - 4) continue; main = dx; side = Math.abs(dy); }
       if (dir === "left")  { if (b.right > a.left + 4) continue; main = -dx; side = Math.abs(dy); }
       if (dir === "down")  { if (b.top < a.bottom - 4) continue; main = dy; side = Math.abs(dx); }
       if (dir === "up")    { if (b.bottom > a.top + 4) continue; main = -dy; side = Math.abs(dx); }
+      if (wide && (dir === "up" || dir === "down")) side = Math.max(0, b.left - a.right, a.left - b.right) + side * 0.04;
       const score = main + side * 2.5;
       if (score < bestScore) { bestScore = score; best = el; }
     }
@@ -119,7 +122,18 @@
   }).observe(document.body, { childList: true, subtree: true });
 
   function playerKey(k){
+    // Aviso de "siguiente capítulo"
+    const nx = $("#nextUp");
+    if (nx) {
+      const bs = [...nx.querySelectorAll("button")], i = Math.max(0, bs.indexOf(document.activeElement));
+      if (k === "Enter" || k === " " || k === "MediaPlayPause") bs[i].click();
+      else if (k === "ArrowLeft") bs[0].focus();
+      else if (k === "ArrowRight") bs[bs.length - 1].focus();
+      else return false;
+      return true;
+    }
     const v = video(); if (!v) return false;
+    if (k === "MediaTrackNext") { const b = $("#btnNext"); if (b && !b.hidden) b.click(); return true; }
     if (k === "Enter" || k === " " || k === "MediaPlayPause") v.paused ? v.play() : v.pause();
     else if (k === "MediaPlay") v.play();
     else if (k === "MediaPause") v.pause();
