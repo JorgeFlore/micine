@@ -660,6 +660,9 @@ function parseEpisode(v){
   else if (si > 0 && si - 1 !== root) { folder = path[si - 1]; show = folder.name; }
   if (!show && !code) return null;          // película suelta
   if (!show) show = cleanTitle(code.before).replace(/[\s\-–([]+$/, "");
+  // "FROM 2022/From 2 x 1.mp4": si la carpeta se llama como la serie, aporta el año y la carátula
+  const last = path[path.length - 1], bare = x => plain(splitYear(cleanTitle(x) || x)[0]);
+  if (!folder && show && last && bare(last.name) === bare(show)) { folder = last; show = last.name; }
   if (!show && path.length && path.length - 1 !== root) { folder = path[path.length - 1]; show = folder.name; }
   if (!show) return null;
   const [name, year] = splitYear(cleanTitle(show) || show);
